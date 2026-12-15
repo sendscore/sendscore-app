@@ -106,6 +106,10 @@ type Config struct {
 	// HistoryDays is how long a newsletter's history is kept,
 	// for the pages to say.
 	HistoryDays int
+	// TurnstileSiteKey and TurnstileSecretKey turn on Cloudflare Turnstile
+	// on the sign-in form (see turnstile.go). Both, or neither for none.
+	TurnstileSiteKey   string
+	TurnstileSecretKey string
 }
 
 // Bounds on long polls (API and MCP waits) open at once, per account and in
@@ -153,6 +157,9 @@ type App struct {
 	// counts them per network, under waitMu.
 	uploads   chan struct{}
 	uploadIPs map[string]int
+
+	// turnstile checks the sign-in form (see turnstile.go).
+	turnstile turnstile
 }
 
 // StopWaits makes every open and future long poll answer at once, as if its
@@ -203,7 +210,9 @@ func New(cfg Config, store *db.Store, log *slog.Logger) (*App, error) {
 	}
 	a := &App{cfg: cfg, store: store, log: log, tmpl: map[string]*template.Template{}, quit: make(chan struct{}),
 		signins: make(chan signinRequest, signinQueue),
-		waits:   map[string]int{}, uploads: make(chan struct{}, maxUploads), uploadIPs: map[string]int{}}
+		waits:   map[string]int{}, uploads: make(chan struct{}, maxUploads), uploadIPs: map[string]int{},
+		turnstile: newTurnstile(cfg.TurnstileSiteKey, cfg.TurnstileSecretKey, turnstileHosts(cfg.BaseURL))}
+	a.turnstile.logState(log)
 	funcs := template.FuncMap{
 		"lower":  strings.ToLower,
 		"status": func(s verdict.Status) string { return string(s) },
@@ -319,6 +328,13 @@ func (a *App) Routes() http.Handler {
 // csp allows no inline script or style, like Preflight.
 const csp = "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
+// turnstileCSP is csp for a page with the Turnstile widget: Cloudflare's
+// script, and the iframe it runs its check in. render uses it only when the
+// page carries the widget.
+const turnstileCSP = "default-src 'self'; img-src 'self'; style-src 'self'; " +
+	"script-src 'self' https://challenges.cloudflare.com; connect-src 'self' https://challenges.cloudflare.com; " +
+	"frame-src https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
 // secure sets the headers every response carries. A site served over HTTPS
 // (SecureCookies) also gets Strict-Transport-Security, so a browser never
 // tries plain HTTP again.
@@ -354,6 +370,9 @@ func (a *App) render(w http.ResponseWriter, r *http.Request, status int, page st
 	data["MailDomain"] = a.cfg.MailDomain
 	data["User"] = userFrom(r.Context())
 	data["CSRF"], _ = r.Context().Value(csrfKey).(string)
+	if key, _ := data["Turnstile"].(string); key != "" {
+		w.Header().Set("Content-Security-Policy", turnstileCSP)
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if err := a.tmpl[page].Execute(w, data); err != nil {

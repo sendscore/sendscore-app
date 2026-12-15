@@ -83,6 +83,13 @@ func main() {
 		log.Warn("SES is not configured, so sign-in links and alerts are logged here instead of emailed")
 	}
 
+	// Cloudflare Turnstile on the sign-in form: both keys, or neither for none.
+	turnstileSite, turnstileSecret := strings.TrimSpace(os.Getenv("TURNSTILE_SITE_KEY")), strings.TrimSpace(os.Getenv("TURNSTILE_SECRET_KEY"))
+	if (turnstileSite == "") != (turnstileSecret == "") {
+		log.Error("TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY must both be set, or neither")
+		os.Exit(1)
+	}
+
 	closedSignups, err := signupsClosed(os.Getenv("SENDSCORE_SIGNUPS"))
 	if err != nil {
 		log.Error(err.Error())
@@ -154,6 +161,8 @@ func main() {
 		BaseURL:              baseURL,
 		PrivacyURL:           os.Getenv("SENDSCORE_PRIVACY_URL"),
 		TermsURL:             os.Getenv("SENDSCORE_TERMS_URL"),
+		TurnstileSiteKey:     turnstileSite,
+		TurnstileSecretKey:   turnstileSecret,
 		MailDomain:           mailDomain,
 		AddressTTL:           24 * time.Hour,
 		ReportTTL:            7 * 24 * time.Hour,

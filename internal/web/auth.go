@@ -329,7 +329,44 @@ func (a *App) signinForm(w http.ResponseWriter, r *http.Request) {
 		localRedirect(w, next)
 		return
 	}
-	a.render(w, r, http.StatusOK, "signin", map[string]any{"Title": "Sign in", "Next": next})
+	a.render(w, r, http.StatusOK, "signin", map[string]any{"Title": "Sign in", "Next": next, "Turnstile": a.turnstileKey()})
+}
+
+// turnstileKey is the site key for a page with the sign-in form, "" when
+// Turnstile is off.
+func (a *App) turnstileKey() string {
+	if a.turnstile.on() {
+		return a.turnstile.siteKey
+	}
+	return ""
+}
+
+// turnstileIP is the client's address for Cloudflare: clientIP without its
+// IPv6 prefix.
+func (a *App) turnstileIP(r *http.Request) string {
+	return strings.TrimSuffix(a.clientNet(r, 128), "/128")
+}
+
+// checkTurnstile asks Cloudflare about the sign-in form's token. It answers
+// the request itself and returns false when the form may not go on.
+func (a *App) checkTurnstile(w http.ResponseWriter, r *http.Request, email, next string) bool {
+	res, why := a.turnstile.verify(r.Context(), r.PostFormValue(turnstileField), a.turnstileIP(r), "signin")
+	var status int
+	var msg string
+	switch res {
+	case turnstilePass:
+		return true
+	case turnstileMissing:
+		status, msg = http.StatusBadRequest, "SendScore could not run its spam check. If you use a content blocker, allow challenges.cloudflare.com on this page, then try again."
+	case turnstileUnavailable:
+		a.log.Warn("turnstile", "why", why)
+		status, msg = http.StatusServiceUnavailable, "The spam check is not answering right now, so no link was sent. Try again in a minute."
+	default:
+		a.log.Info("turnstile", "why", why)
+		status, msg = http.StatusBadRequest, "The spam check did not pass, so no link was sent. Try again."
+	}
+	a.render(w, r, status, "signin", map[string]any{"Title": "Sign in", "Email": email, "Next": next, "Error": msg, "Turnstile": a.turnstileKey()})
+	return false
 }
 
 func validEmail(s string) bool {
@@ -355,7 +392,12 @@ func (a *App) signin(w http.ResponseWriter, r *http.Request) {
 	email := db.NormalizeEmail(r.PostFormValue("email"))
 	next := safeNext(r.PostFormValue("next"))
 	if !validEmail(email) {
-		a.render(w, r, http.StatusBadRequest, "signin", map[string]any{"Title": "Sign in", "Email": email, "Next": next, "Error": "Enter a full email address, such as you@example.com."})
+		a.render(w, r, http.StatusBadRequest, "signin", map[string]any{"Title": "Sign in", "Email": email, "Next": next, "Error": "Enter a full email address, such as you@example.com.", "Turnstile": a.turnstileKey()})
+		return
+	}
+	// Before the limits, so a person whose check failed keeps their
+	// allowance.
+	if !a.checkTurnstile(w, r, email, next) {
 		return
 	}
 	allKey, ok := a.takeSignin(w, r, email)
