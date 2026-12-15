@@ -5,7 +5,7 @@
 #
 #   docker build --build-arg ENGINE_VERSION=v0.3.0 -t sendscore-app .
 
-FROM golang:1.26.10-trixie@sha256:a050dcceee6eb9bf110151662dfac7662f3bec40927c7dee48731e3d92083d42 AS build
+FROM golang:1.26.12-trixie@sha256:d4ca7b1da911392371dfaa6475e733b7a6426da36ab8d28ccc7b0899c8191cf9 AS build
 ARG ENGINE_VERSION=
 WORKDIR /src/sendscore-app
 COPY . .
