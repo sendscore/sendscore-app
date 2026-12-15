@@ -219,7 +219,7 @@ Deploy scripts. Nothing is deployed. Self-hosting is documented on the website.
 go vet ./... && go test ./... && go test -race ./... && go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 ```
 
-`go.mod` pins the toolchain (`toolchain go1.26.10`), so a build never uses an older Go with known standard library vulnerabilities; move it forward when a new patch release is out.
+`go.mod` pins the toolchain (`toolchain go1.26.12`), so a build never uses an older Go with known standard library vulnerabilities; move it forward when a new patch release is out.
 
 No em or en dashes anywhere. Commits: short one-line messages, no attribution lines.
 
